@@ -51,6 +51,10 @@ jobs:
   app:
     # Exercise the shipped image through its published port, not just service mocks.
     runs-on: ubuntu-24.04
+    # Job permissions cannot be conditional; cache-to only exports on the default branch.
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 15
     env:
       SMOKE_DATABASE_CONTAINER: cicd-smoke-postgres-${{ github.run_id }}-${{ github.run_attempt }}
@@ -62,6 +66,11 @@ jobs:
       - name: Start PostgreSQL alongside image preparation
         id: postgres
         run: node test/service/container-postgres.mjs start
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           # GitHub destroys hosted VMs after the job; retain cleanup on other runners.
@@ -72,8 +81,8 @@ jobs:
           load: true
           push: false
           tags: ci-cd-optimizer:smoke
-          cache-from: type=gha,scope=ci-smoke
-          cache-to: type=gha,mode=max,scope=ci-smoke
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/buildcache:ci-smoke
+          cache-to: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && format('type=registry,ref=ghcr.io/{0}/buildcache:ci-smoke,mode=min,image-manifest=true', github.repository) || '' }}
       - name: Direct and durable production image
         run: |
           node test/service/container-postgres.mjs ready
@@ -144,9 +153,17 @@ jobs:
   maf-image:
     # Builds the agent image the Deploy to Azure template runs and checks it serves health and enforces auth.
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cleanup: ${{ runner.environment != 'github-hosted' }}
@@ -157,8 +174,8 @@ jobs:
           load: true
           push: false
           tags: cicd-maf-agent:smoke
-          cache-from: type=gha,scope=maf-image
-          cache-to: type=gha,mode=max,scope=maf-image
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/buildcache:maf-image
+          cache-to: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && format('type=registry,ref=ghcr.io/{0}/buildcache:maf-image,mode=min,image-manifest=true', github.repository) || '' }}
       - name: Healthy without a model call, and /chat rejects a missing bearer token
         run: |
           docker run -d --name maf-smoke -p 8000:8000 -e CICD_AGENT_API_KEY="$(openssl rand -hex 24)" cicd-maf-agent:smoke
