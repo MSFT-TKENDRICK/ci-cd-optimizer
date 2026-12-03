@@ -1,0 +1,41 @@
+name: trim-image-build-cache-both-jobs
+title: Cut BuildKit cache export and builder setup in both app and maf-image jobs
+hypothesis: The run's end is set by two parallel image jobs (app 1m45s, maf-image 1m25s). Past experiments tuned only the app job, whose gain was capped by maf-image's 18s headroom. Reducing cache export (21s in app, 31s in maf-image) and builder overhead in both jobs together lets the critical path shrink beyond that cap.
+kind: pipeline
+metrics:
+  - ciWallClock
+  - ciTestJob
+rubric:
+  scores:
+    impact: 3
+    evidence: 4
+    safety: 4
+    generality: 4
+    measurability: 4
+  rationale: "Impact 3: the telemetry bounds the elapsed saving by the jobs' mutual headroom, but changing both jobs together can save 20-40s of a 1m51s run. Evidence 4: step timings show 21.4s (app) and 30.6s (maf-image) in mode=max exports, plus 7.3s of buildx setup. Safety 4: only cache and builder settings change, with the same image contents and tests, and it is easy to revert. Generality 4: it applies to any repository using type=gha cache with build-push-action. Measurability 4: ciWallClock directly reflects the two jobs."
+arms:
+  - name: cache-mode-min-both
+    title: mode=min for gha cache in both image builds
+    approach: In .github/workflows/ci.yml (and any other workflow in the same file that builds the maf-image), change cache-to for the ci-smoke and maf-image scopes from mode=max to mode=min, keeping cache-from and scopes unchanged. Do not touch Dockerfiles, tests, or other jobs.
+  - name: cache-export-main-only-both
+    title: Export gha cache only on default-branch runs in both jobs, and drop buildx setup cost
+    approach: In .github/workflows/ci.yml, make cache-to for both the app and maf-image jobs conditional with an expression, so it is exported only when github.ref is the default branch, and empty otherwise (cache-from stays for all runs). Additionally, in the app job only, keep setup-buildx-action as is. Do not alter tests or Dockerfiles. This differs from the rejected gate-buildcache-export-main by also covering maf-image, whose 31s export was previously not addressed.
+  - name: registry-cache-ghcr
+    title: type=registry cache in GHCR for both image builds
+    approach: "In .github/workflows/ci.yml, replace the gha cache in both the app and maf-image builds with type=registry cache refs on ghcr.io/$\\{\\{ github.repository }}/buildcache:ci-smoke and :maf-image, with mode=min and image-manifest=true. Add packages: read permission for the jobs, and packages: write only for default-branch runs (pull requests import only). Do not touch tests or Dockerfiles."
+createdAt: 2026-11-30T21:43:28.115Z
+expiresAt: 2026-12-14T21:43:28.115Z
+status: running
+applicability:
+  rules:
+    - containers/gha-cache-mode-min
+    - caching/docker-layer-cache
+    - containers/gha-cache-missing-scope
+  files:
+    - .github/workflows/*.yml
+  description: Workflows that build several images in parallel with docker/build-push-action and a gha cache using mode=max.
+source:
+  findings:
+    - redundancy/rebuild-per-job
+    - containers/cache-mount
+  notes: CI run 43353319015 telemetry; the app and maf-image jobs are the two longest jobs and they share the critical path headroom of 18s.
