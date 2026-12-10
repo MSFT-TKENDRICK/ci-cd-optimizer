@@ -66,7 +66,7 @@ on:
   # sparse-checkout: |
   # .github
   # dist-action
-  # - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+  # - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
   # with:
   # node-version-file: .nvmrc
   # - env:
@@ -571,7 +571,7 @@ jobs:
         with:
           name: activation
           path: /tmp/gh-aw
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           cache: npm
           node-version-file: .nvmrc
@@ -1797,7 +1797,7 @@ jobs:
       - name: Install AWF binary
         run: bash "${RUNNER_TEMP}/gh-aw/actions/install_awf_binary.sh" v0.29.0 --rootless
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false
@@ -2072,7 +2072,7 @@ jobs:
           sparse-checkout: |
             .github
             dist-action
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         env:
           GH_AW_AGENT_OUTPUT: ${{ runner.temp }}/gh-aw/safe-jobs/agent_output.json
           GH_AW_DETECTION_CONCLUSION: ${{ needs.detection.outputs.detection_conclusion }}
@@ -2082,7 +2082,7 @@ jobs:
       - name: Mint repository App token
         id: app-token
         if: vars.CICD_OPTIMIZER_APP_ID != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         env:
           GH_AW_AGENT_OUTPUT: ${{ runner.temp }}/gh-aw/safe-jobs/agent_output.json
           GH_AW_DETECTION_CONCLUSION: ${{ needs.detection.outputs.detection_conclusion }}
@@ -2158,7 +2158,7 @@ jobs:
           sparse-checkout: |
             .github
             dist-action
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
       - id: count
