@@ -24,7 +24,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: npm test
+      - name: Run setup tests and Vitest concurrently
+        run: |
+          # Same tests as `npm test`, overlapped; setup output is buffered so logs stay readable.
+          npm run test:setup > "$RUNNER_TEMP/setup-tests.log" 2>&1 &
+          setup_pid=$!
+          vitest_status=0
+          npx vitest run || vitest_status=$?
+          setup_status=0
+          wait "$setup_pid" || setup_status=$?
+          echo "::group::npm run test:setup output"
+          cat "$RUNNER_TEMP/setup-tests.log"
+          echo "::endgroup::"
+          if [ "$setup_status" -ne 0 ] || [ "$vitest_status" -ne 0 ]; then
+            echo "setup tests exit=$setup_status, vitest exit=$vitest_status"
+            exit 1
+          fi
 
   postgres:
     # The hosted App's telemetry store, against a real server; skipped by `npm test` when DATABASE_URL is unset.
