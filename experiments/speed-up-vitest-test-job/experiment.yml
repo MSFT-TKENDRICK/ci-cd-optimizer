@@ -1,0 +1,39 @@
+name: speed-up-vitest-test-job
+title: Cut the CI test job's Vitest runtime
+hypothesis: The `test` job runs `npm test` (node --test setup tests, then a two-project Vitest run) serially on a 4-vCPU runner with default per-file isolation and fork pools. Tuning how Vitest uses the cores, or overlapping the independent setup tests with it, shortens ciTestJob and, whenever test is on the critical path, ciWallClock, without dropping any test.
+kind: pipeline
+metrics:
+  - ciTestJob
+  - ciWallClock
+rubric:
+  scores:
+    impact: 3
+    evidence: 3
+    safety: 4
+    generality: 4
+    measurability: 4
+  rationale: "Impact 3: test is one of several parallel jobs, and the container smoke job has dominated wall-clock so the gain is uncertain on ciWallClock, though ciTestJob is directly weighted at 0.4. Evidence 3: no telemetry was supplied; grounded in ci.yml, where npm test runs sequential stages, and vitest.config.ts, which uses default pools; prior experiments targeted other jobs. Safety 4: every test still runs and no security or hermeticity setting changes. Generality 4: applies to any Node repo using Vitest in CI. Measurability 4: ciTestJob is measured directly over repeated dispatched runs."
+arms:
+  - name: overlap-setup-tests
+    title: Run the node --test setup tests concurrently with Vitest
+    approach: Only change the `test` job in .github/workflows/ci.yml, plus package.json scripts if needed. Keep `npm test` as the local command. In CI, run `npm run test:setup` and `npx vitest run` as concurrent processes in a single step (background one, wait on both, and fail if either fails, with logs not interleaved unreadably). Do not remove or skip any tests, and leave vitest.config.ts alone.
+  - name: vitest-threads-pool
+    title: Use the Vitest threads pool and tuned worker count in CI
+    approach: 'Edit vitest.config.ts to select `pool: "threads"` and a CI-appropriate maxWorkers (for example the available parallelism) when process.env.CI is set; local behaviour stays unchanged. Verify the full suite passes under the threads pool, and fall back per-file to forks via poolMatchGlobs or `// @vitest-environment` only where a test truly needs process isolation. Do not skip tests or modify workflow files.'
+  - name: vitest-transform-cache
+    title: Persist Vitest and Vite transform caches between runs
+    approach: Add an actions/cache step (restore-keys, key on hashFiles of package-lock.json and vitest.config.ts) to the `test` job only, for node_modules/.vite and node_modules/.vitest, and set `cacheDir` in vitest.config.ts if needed so the path is stable. Avoid touching the shared ./.github/actions/setup action so the other jobs are unchanged. Do not modify tests.
+createdAt: 2026-12-21T18:15:14.103Z
+expiresAt: 2027-01-04T18:15:14.103Z
+status: running
+applicability:
+  rules:
+    - testing/tool-incremental-cache
+  files:
+    - .github/workflows/*.yml
+    - vitest.config.*
+  description: Node.js repositories running Vitest in CI where the test job is serial and uses default pool settings.
+source:
+  findings:
+    - testing/tool-incremental-cache
+  notes: Derived from .github/workflows/ci.yml (test job) and vitest.config.ts; no past experiment targeted the test job.
