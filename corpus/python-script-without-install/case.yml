@@ -1,0 +1,3 @@
+description: setup-python only runs a standard-library script, so there is nothing to cache.
+rules: [caching/setup-cache]
+expected: []

@@ -1,0 +1,3 @@
+description: setup-java only runs a committed jar, so no Maven dependencies are resolved.
+rules: [caching/setup-cache]
+expected: []

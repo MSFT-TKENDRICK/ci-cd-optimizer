@@ -1,0 +1,3 @@
+description: A Gradle repository job that only prints the Java version builds nothing.
+rules: [caching/setup-cache]
+expected: []

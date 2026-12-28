@@ -1,0 +1,4 @@
+description: python -m pip install without a dependency cache must still be reported.
+rules: [caching/setup-cache]
+expected:
+  - { rule: caching/setup-cache, path: .github/workflows/ci.yml }

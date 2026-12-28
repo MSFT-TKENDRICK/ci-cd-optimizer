@@ -1,0 +1,37 @@
+name: setup-cache-install-guard
+title: Stop flagging Python and Java jobs that install nothing for missing caches
+hypothesis: checkPython and checkJava in caching/setup-cache report (and can autofix) `cache:` whenever dependency files exist, even if the job never installs or builds. Skipping such jobs, as checkNode already does, raises precision without losing recall and avoids autofixes that add useless or job-breaking cache steps.
+kind: rules
+metrics:
+  - precision
+  - recall
+  - fixRate
+  - durationMs
+rubric:
+  scores:
+    impact: 2
+    evidence: 3
+    safety: 5
+    generality: 4
+    measurability: 5
+  rationale: "Impact is modest: it mainly prevents wasted agent changes and CI cycles from wrong autofixes (a setup action whose package cache directory is never created can fail in its post step). Evidence is from reading src/lint/rules/caching/setup-cache.ts, where only checkNode calls an install guard; the engine could not be run on the new cases in this session, so the trunk control will confirm it. Safety is high: lint-only and easy to revert. Generality covers any Python or Java repository. The new corpus cases measure it deterministically."
+arms:
+  - name: installer-detection
+    title: Report only when later steps may install
+    approach: "In src/lint/rules/caching/setup-cache.ts, add per-ecosystem guards for checkPython and checkJava mirroring mayInstallNodePackages: keep the finding when later expanded steps have no run commands, or any command may install or build (pip, pip3, python -m pip/build, poetry, pipenv, uv, tox, nox, hatch, pdm, pre-commit; mvn, mvnw, gradle, gradlew, sbt; plus make, just, task and shell scripts). Otherwise return undefined. Do not change Node, Go or .NET behavior. Add rule tests in test/lint/rules/caching/setup-cache.test.ts and rebuild committed bundles with the repository's npm scripts."
+  - name: inert-command-allowlist
+    title: Suppress only when every later command is provably inert
+    approach: "In src/lint/rules/caching/setup-cache.ts, for checkPython and checkJava only, return undefined when there is at least one later run command, no later step uses an action other than actions/checkout or actions/upload-artifact, and every command is on a small conservative allowlist: echo, java -version/--version/-jar, python --version, and python running a repository .py file (not -m, -c or setup.py). Any unknown command keeps the finding. Do not change Node, Go or .NET behavior. Add rule tests in test/lint/rules/caching/setup-cache.test.ts and rebuild committed bundles with the repository's npm scripts."
+createdAt: 2026-12-28T19:30:30.873Z
+expiresAt: 2027-01-11T19:30:30.873Z
+status: running
+applicability:
+  rules:
+    - caching/setup-cache
+  files:
+    - .github/workflows/*.yml
+  description: Python or Java jobs that set up a toolchain without installing dependencies.
+source:
+  findings:
+    - caching/setup-cache
+  notes: checkNode guards with mayInstallNodePackages; checkPython and checkJava have no equivalent.
