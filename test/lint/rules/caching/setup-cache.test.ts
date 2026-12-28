@@ -5,6 +5,13 @@ const HEAD = "on: push\njobs:\n  b:\n    runs-on: ubuntu-24.04\n    steps:\n";
 const wf = (body: string) => HEAD + body;
 const NPM = { "package-lock.json": "{}", "package.json": '{"name":"x"}' };
 const NODE = "      - uses: actions/setup-node@v7\n        with:\n          node-version: 22\n";
+const run = (command: string) => `      - run: |\n${command.replace(/^/gm, "          ")}\n`;
+const inertCase = (language: "python" | "java", body: string) => ({
+  files: {
+    ".github/workflows/ci.yml": wf(`      - uses: actions/setup-${language}@v7\n${body}`),
+    [language === "python" ? "requirements.txt" : "pom.xml"]: "",
+  },
+});
 const SHA = "1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a";
 
 ruleTester(rule, {
@@ -60,8 +67,47 @@ ruleTester(rule, {
     },
     { name: "maven cache set", files: { ".github/workflows/ci.yml": wf("      - uses: actions/setup-java@v6\n        with:\n          cache: maven\n"), "pom.xml": "" } },
     { name: "dotnet without lock files", files: { ".github/workflows/ci.yml": wf("      - uses: actions/setup-dotnet@v6\n"), "app.csproj": "" } },
+    { name: "inert later steps: python script", ...inertCase("python", run("python scripts/check_links.py --strict")) },
+    { name: "inert later steps: versions and echo", ...inertCase("python", run("python --version\npython3 --version\necho done")) },
+    {
+      name: "inert later steps: checkout and upload-artifact around a script",
+      ...inertCase("python", `      - uses: actions/checkout@v7\n${run("python report.py")}      - uses: actions/upload-artifact@v6\n`),
+    },
+    { name: "inert later steps: java version and jar", ...inertCase("java", run("java -version\njava --version\njava -jar tools/checker.jar src")) },
   ],
   invalid: [
+    ...[
+      "pip install -r requirements.txt",
+      "make test",
+      "python -m pip install .",
+      "python -c 'import pip'",
+      "python setup.py install",
+      "python -u script.py",
+      "python /tmp/get-pip.py",
+      "python ../outside.py",
+      "python ${{ matrix.script }}",
+      "echo ok && pytest",
+      "echo ok | xargs pip install",
+      "echo $(pip install x)",
+      "PIP_INDEX_URL=x python script.py",
+      "install() { pip install x; }\ninstall",
+    ].map((command) => ({
+      name: `not provably inert: ${command}`,
+      ...inertCase("python", run(command) + run("echo done")),
+      errors: 1,
+    })),
+    { name: "java build is not inert", ...inertCase("java", run("java -version\n./mvnw -B verify")), errors: 1 },
+    { name: "no later run command", ...inertCase("java", ""), errors: 1 },
+    { name: "another action may install", ...inertCase("python", `${run("echo done")}      - uses: pre-commit/action@v3\n`), errors: 1 },
+    { name: "a local action may install", ...inertCase("python", `${run("echo done")}      - uses: ./.github/actions/test\n`), errors: 1 },
+    {
+      name: "a composite action's caller may install",
+      files: {
+        "action.yml": "name: setup\nruns:\n  using: composite\n  steps:\n    - uses: actions/setup-python@v7\n    - run: python --version\n      shell: bash\n",
+        "requirements.txt": "",
+      },
+      errors: [{ path: "action.yml" }],
+    },
     {
       name: "npm ci after setup-node is flagged",
       files: { ".github/workflows/ci.yml": wf(`${NODE}      - run: npm ci\n      - run: node dist/index.js\n`), ...NPM },

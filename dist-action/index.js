@@ -9545,6 +9545,26 @@ function mayInstallNodePackages(after2) {
   const commands = after2.flatMap((step) => commandsOf(step).map((entry2) => entry2.command));
   return commands.length === 0 || commands.some((command) => MAY_INSTALL.test(command));
 }
+function isInertCommand(command) {
+  if (SHELL_OPERATOR.test(command)) return false;
+  const [program, first, ...rest] = shellTokens(command).map((token) => token.value);
+  if (program === "echo") return true;
+  if (program === "java") return first === "-jar" || (first === "-version" || first === "--version") && rest.length === 0;
+  if (program !== "python" && program !== "python3") return false;
+  if (first === "--version") return rest.length === 0;
+  return first !== void 0 && /^(?![-/~])[\w./-]+\.py$/.test(first) && !first.split("/").includes("..") && basename(first) !== "setup.py";
+}
+function onlyInertSteps(after2) {
+  let ran = false;
+  for (const step of after2) {
+    if (step.uses && !usesAction(step, "actions/checkout", "actions/upload-artifact")) return false;
+    if (!step.run) continue;
+    const commands = commandsOf(step);
+    if (commands.length === 0 || !commands.every((entry2) => isInertCommand(entry2.command))) return false;
+    ran = true;
+  }
+  return ran;
+}
 function earlierCommands(before) {
   return before.flatMap((step) => commandsOf(step).map((entry2) => entry2.command));
 }
@@ -9593,8 +9613,8 @@ function checkNode(project, step, before, all, file2) {
     suggestion: `Add \`cache: ${manager}\`${extra} to the step's \`with:\`${order} so the package download cache is restored between runs.`
   };
 }
-function checkPython(project, step, before, all) {
-  if (step.with.has("cache")) return void 0;
+function checkPython(project, step, before, all, inert) {
+  if (step.with.has("cache") || inert) return void 0;
   const paths = filePaths(project);
   const names = paths.map(basename);
   const managers2 = /* @__PURE__ */ new Set();
@@ -9633,8 +9653,8 @@ function checkPython(project, step, before, all) {
     suggestion: `Add \`cache: ${manager}\` to the step's \`with:\`${order}.`
   };
 }
-function checkJava(project, step, all) {
-  if (step.with.has("cache")) return void 0;
+function checkJava(project, step, all, inert) {
+  if (step.with.has("cache") || inert) return void 0;
   const names = new Set(filePaths(project).map(basename));
   const managers2 = [];
   if (names.has("pom.xml")) managers2.push("maven");
@@ -9688,11 +9708,12 @@ function cacheFix(file2, step, value2) {
   if (withLine === void 0) return void 0;
   return fix(`Add \`cache: ${value2}\``, insertLinesAfter(file2, first - 1, [`${indentOf(file2.content, first)}cache: ${value2}`]));
 }
-var LABEL, COVERAGE, NODE_LOCKFILES, MAY_INSTALL, setup_cache_default;
+var LABEL, COVERAGE, NODE_LOCKFILES, MAY_INSTALL, SHELL_OPERATOR, setup_cache_default;
 var init_setup_cache = __esm({
   "src/lint/rules/caching/setup-cache.ts"() {
     "use strict";
     init_fix();
+    init_shell();
     init_helpers();
     init_shared();
     LABEL = {
@@ -9730,6 +9751,7 @@ var init_setup_cache = __esm({
       "yarn.lock": "yarn"
     };
     MAY_INSTALL = /(^|[\s;&|(`])(npm|pnpm|yarn|npx|bun|bunx|corepack|make|just|task|turbo|nx|lerna|rush)(\s|$)|(^|\s)(\.{1,2}\/|bash\s|sh\s|source\s)|\.(sh|bash)\b/;
+    SHELL_OPERATOR = /[`|&;<>()]/;
     setup_cache_default = defineRule({
       meta: {
         id: "caching/setup-cache",
@@ -9762,10 +9784,11 @@ var init_setup_cache = __esm({
             const all = project.expandedSteps(job);
             for (const step of job.steps) {
               const before = all.slice(0, Math.max(0, all.indexOf(step)));
+              const inert = workflow.kind !== "composite-action" && onlyInertSteps(all.slice(all.indexOf(step) + 1));
               let finding4;
               if (usesAction(step, "actions/setup-node")) finding4 = checkNode(project, step, before, all, file2);
-              else if (usesAction(step, "actions/setup-python")) finding4 = checkPython(project, step, before, all);
-              else if (usesAction(step, "actions/setup-java")) finding4 = checkJava(project, step, all);
+              else if (usesAction(step, "actions/setup-python")) finding4 = checkPython(project, step, before, all, inert);
+              else if (usesAction(step, "actions/setup-java")) finding4 = checkJava(project, step, all, inert);
               else if (usesAction(step, "actions/setup-go")) finding4 = checkGo(step, all);
               else if (usesAction(step, "actions/setup-dotnet")) finding4 = checkDotnet(project, step, all);
               if (!finding4) continue;

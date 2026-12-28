@@ -1,4 +1,5 @@
 import { fix, indentOf, insertLinesAfter, lineText } from "../../fix.js";
+import { shellTokens } from "../../parsers/shell.js";
 import type { StepModel, WorkflowModel } from "../../parsers/workflow.js";
 import type { ProjectModel } from "../../project.js";
 import type { Fix, SourceFile } from "../../types.js";
@@ -95,6 +96,34 @@ function mayInstallNodePackages(after: StepModel[]): boolean {
   return commands.length === 0 || commands.some((command) => MAY_INSTALL.test(command));
 }
 
+/** Pipes, redirects, background jobs and substitutions can hide other work behind an allowed first word. */
+const SHELL_OPERATOR = /[`|&;<>()]/;
+
+function isInertCommand(command: string): boolean {
+  if (SHELL_OPERATOR.test(command)) return false;
+  const [program, first, ...rest] = shellTokens(command).map((token) => token.value);
+  if (program === "echo") return true;
+  if (program === "java") return first === "-jar" || ((first === "-version" || first === "--version") && rest.length === 0);
+  if (program !== "python" && program !== "python3") return false;
+  if (first === "--version") return rest.length === 0;
+  // A literal relative path, so the script comes from the repository. setup.py builds and installs.
+  return first !== undefined && /^(?![-/~])[\w./-]+\.py$/.test(first) && !first.split("/").includes("..") && basename(first) !== "setup.py";
+}
+
+/** True only when the later steps run commands and everything they do is known to install nothing. */
+function onlyInertSteps(after: StepModel[]): boolean {
+  let ran = false;
+  for (const step of after) {
+    if (step.uses && !usesAction(step, "actions/checkout", "actions/upload-artifact")) return false;
+    if (!step.run) continue;
+    const commands = commandsOf(step);
+    // A script the lexer cannot read yields no commands, so it is unknown rather than inert.
+    if (commands.length === 0 || !commands.every((entry) => isInertCommand(entry.command))) return false;
+    ran = true;
+  }
+  return ran;
+}
+
 function earlierCommands(before: StepModel[]): string[] {
   return before.flatMap((step) => commandsOf(step).map((entry) => entry.command));
 }
@@ -149,8 +178,8 @@ function checkNode(project: ProjectModel, step: StepModel, before: StepModel[], 
   };
 }
 
-function checkPython(project: ProjectModel, step: StepModel, before: StepModel[], all: StepModel[]): Finding | undefined {
-  if (step.with.has("cache")) return undefined;
+function checkPython(project: ProjectModel, step: StepModel, before: StepModel[], all: StepModel[], inert: boolean): Finding | undefined {
+  if (step.with.has("cache") || inert) return undefined;
   const paths = filePaths(project);
   const names = paths.map(basename);
   const managers = new Set<Manager>();
@@ -192,8 +221,8 @@ function checkPython(project: ProjectModel, step: StepModel, before: StepModel[]
   };
 }
 
-function checkJava(project: ProjectModel, step: StepModel, all: StepModel[]): Finding | undefined {
-  if (step.with.has("cache")) return undefined;
+function checkJava(project: ProjectModel, step: StepModel, all: StepModel[], inert: boolean): Finding | undefined {
+  if (step.with.has("cache") || inert) return undefined;
   const names = new Set(filePaths(project).map(basename));
   const managers: Manager[] = [];
   if (names.has("pom.xml")) managers.push("maven");
@@ -288,10 +317,12 @@ export default defineRule({
         const all = project.expandedSteps(job);
         for (const step of job.steps) {
           const before = all.slice(0, Math.max(0, all.indexOf(step)));
+          // A composite action's caller may install afterwards, so its own steps cannot prove anything.
+          const inert = workflow.kind !== "composite-action" && onlyInertSteps(all.slice(all.indexOf(step) + 1));
           let finding: Finding | undefined;
           if (usesAction(step, "actions/setup-node")) finding = checkNode(project, step, before, all, file);
-          else if (usesAction(step, "actions/setup-python")) finding = checkPython(project, step, before, all);
-          else if (usesAction(step, "actions/setup-java")) finding = checkJava(project, step, all);
+          else if (usesAction(step, "actions/setup-python")) finding = checkPython(project, step, before, all, inert);
+          else if (usesAction(step, "actions/setup-java")) finding = checkJava(project, step, all, inert);
           else if (usesAction(step, "actions/setup-go")) finding = checkGo(step, all);
           else if (usesAction(step, "actions/setup-dotnet")) finding = checkDotnet(project, step, all);
           if (!finding) continue;
