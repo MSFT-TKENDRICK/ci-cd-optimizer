@@ -9545,6 +9545,10 @@ function mayInstallNodePackages(after2) {
   const commands = after2.flatMap((step) => commandsOf(step).map((entry2) => entry2.command));
   return commands.length === 0 || commands.some((command) => MAY_INSTALL.test(command));
 }
+function mayRunInstaller(after2, installer) {
+  const commands = after2.flatMap((step) => commandsOf(step).map((entry2) => entry2.command));
+  return commands.length === 0 || commands.some((command) => installer.test(command));
+}
 function earlierCommands(before) {
   return before.flatMap((step) => commandsOf(step).map((entry2) => entry2.command));
 }
@@ -9604,6 +9608,7 @@ function checkPython(project, step, before, all) {
   if (paths.some((path) => /^requirements.*\.txt$/i.test(basename(path)) || /(^|\/)requirements\/[^/]+\.txt$/i.test(path))) managers2.add("pip");
   const list3 = [...managers2];
   if (list3.length === 0 || list3.some((manager2) => covered2(all, manager2))) return void 0;
+  if (!mayRunInstaller(all.slice(all.indexOf(step) + 1), MAY_INSTALL_PYTHON)) return void 0;
   if (list3.length > 1) {
     return {
       managers: list3,
@@ -9641,6 +9646,7 @@ function checkJava(project, step, all) {
   if (["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"].some((name) => names.has(name))) managers2.push("gradle");
   if (names.has("build.sbt")) managers2.push("sbt");
   if (managers2.length === 0 || managers2.some((manager2) => covered2(all, manager2))) return void 0;
+  if (!mayRunInstaller(all.slice(all.indexOf(step) + 1), MAY_INSTALL_JAVA)) return void 0;
   const manager = managers2.length === 1 ? managers2[0] : void 0;
   return {
     managers: managers2,
@@ -9688,7 +9694,7 @@ function cacheFix(file2, step, value2) {
   if (withLine === void 0) return void 0;
   return fix(`Add \`cache: ${value2}\``, insertLinesAfter(file2, first - 1, [`${indentOf(file2.content, first)}cache: ${value2}`]));
 }
-var LABEL, COVERAGE, NODE_LOCKFILES, MAY_INSTALL, setup_cache_default;
+var LABEL, COVERAGE, NODE_LOCKFILES, MAY_INSTALL, MAY_INSTALL_PYTHON, MAY_INSTALL_JAVA, setup_cache_default;
 var init_setup_cache = __esm({
   "src/lint/rules/caching/setup-cache.ts"() {
     "use strict";
@@ -9730,6 +9736,8 @@ var init_setup_cache = __esm({
       "yarn.lock": "yarn"
     };
     MAY_INSTALL = /(^|[\s;&|(`])(npm|pnpm|yarn|npx|bun|bunx|corepack|make|just|task|turbo|nx|lerna|rush)(\s|$)|(^|\s)(\.{1,2}\/|bash\s|sh\s|source\s)|\.(sh|bash)\b/;
+    MAY_INSTALL_PYTHON = /(^|[\s;&|(`'"/\\])(pip(3(\.\d+)?)?|pipx|poetry|pipenv|uv|tox|nox|hatch|pdm|pre-commit|make|just|task)(\.exe)?($|[\s;&|)`'"<>])|\bpython[\d.]*(\.exe)?\s+(-\S+\s+)*-m\s*(build|pip)\b|\bsetup\.py\b|(^|\s)(\.{1,2}\/|bash\s|sh\s|source\s)|\.(sh|bash)\b/;
+    MAY_INSTALL_JAVA = /(^|[\s;&|(`'"/\\])(mvn|mvnw|gradle|gradlew|sbt|make|just|task)(\.cmd|\.bat|\.exe)?($|[\s;&|)`'"<>])|(^|\s)(\.{1,2}\/|bash\s|sh\s|source\s)|\.(sh|bash)\b/;
     setup_cache_default = defineRule({
       meta: {
         id: "caching/setup-cache",

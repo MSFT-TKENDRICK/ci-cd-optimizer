@@ -7,6 +7,12 @@ const NPM = { "package-lock.json": "{}", "package.json": '{"name":"x"}' };
 const NODE = "      - uses: actions/setup-node@v7\n        with:\n          node-version: 22\n";
 const SHA = "1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a";
 
+const PYTHON = "      - uses: actions/setup-python@v7\n";
+const JAVA = "      - uses: actions/setup-java@v6\n";
+const run = (command: string) => `      - run: ${JSON.stringify(command)}\n`;
+const python = (command: string) => ({ ".github/workflows/ci.yml": wf(PYTHON + run(command)), "requirements.txt": "" });
+const java = (command: string) => ({ ".github/workflows/ci.yml": wf(JAVA + run(command)), "pom.xml": "" });
+
 ruleTester(rule, {
   valid: [
     { name: "npm cache enabled", files: { ".github/workflows/ci.yml": wf(NODE.replace("node-version", "cache: npm\n          node-version")), ...NPM } },
@@ -42,6 +48,14 @@ ruleTester(rule, {
       name: "setup-node only runs a pre-bundled script (no install, lockfile may be outside a sparse checkout)",
       files: { ".github/workflows/ci.yml": wf(`${NODE}      - run: node dist-action/index.js lint . --fail-on error\n      - run: echo done\n`), ...NPM },
     },
+    ...["python --version", "python scripts/check_links.py", "python -m pytest", "echo pipeline"].map((command) => ({
+      name: `setup-python followed only by: ${command}`,
+      files: python(command),
+    })),
+    ...["java -version", "java -jar tools/checker.jar", "echo gradle.properties"].map((command) => ({
+      name: `setup-java followed only by: ${command}`,
+      files: java(command),
+    })),
     { name: "setup-go caches by default", files: { ".github/workflows/ci.yml": wf("      - uses: actions/setup-go@v7\n"), "go.mod": "module x\n" } },
     { name: "setup-python without dependency files", files: wf("      - uses: actions/setup-python@v7\n        with:\n          python-version: '3.13'\n") },
     {
@@ -62,6 +76,37 @@ ruleTester(rule, {
     { name: "dotnet without lock files", files: { ".github/workflows/ci.yml": wf("      - uses: actions/setup-dotnet@v6\n"), "app.csproj": "" } },
   ],
   invalid: [
+    ...[
+      "pip install -r requirements.txt",
+      "pip3.12 install .",
+      "python -m pip install .",
+      "python -mpip install .",
+      "python3 -I -m build",
+      "python setup.py sdist",
+      ".venv/bin/pip install .",
+      "pipx run ruff",
+      "poetry install",
+      "pipenv sync",
+      "uv sync",
+      "tox",
+      "nox",
+      "hatch build",
+      "pdm install",
+      "pre-commit run --all-files",
+      "make test",
+      "just test",
+      "task test",
+      "bash ci.sh",
+      "cd app && pip install .",
+    ].map((command) => ({ name: `setup-python followed by: ${command}`, files: python(command), errors: 1 })),
+    ...["mvn verify", "./mvnw -B verify", ".\\mvnw.cmd verify", "gradle build", "./gradlew build", "sbt test", "make test", "just test", "task test", "scripts/ci.sh"].map(
+      (command) => ({ name: `setup-java followed by: ${command}`, files: java(command), errors: 1 }),
+    ),
+    {
+      name: "an install in any later step keeps the finding",
+      files: { ".github/workflows/ci.yml": wf(PYTHON + run("python --version") + run("pip install .")), "requirements.txt": "" },
+      errors: 1,
+    },
     {
       name: "npm ci after setup-node is flagged",
       files: { ".github/workflows/ci.yml": wf(`${NODE}      - run: npm ci\n      - run: node dist/index.js\n`), ...NPM },

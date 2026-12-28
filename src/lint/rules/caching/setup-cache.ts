@@ -95,6 +95,20 @@ function mayInstallNodePackages(after: StepModel[]): boolean {
   return commands.length === 0 || commands.some((command) => MAY_INSTALL.test(command));
 }
 
+/** Python installers, build frontends, task runners and shell scripts; matched anywhere, including path-qualified executables. */
+const MAY_INSTALL_PYTHON =
+  /(^|[\s;&|(`'"/\\])(pip(3(\.\d+)?)?|pipx|poetry|pipenv|uv|tox|nox|hatch|pdm|pre-commit|make|just|task)(\.exe)?($|[\s;&|)`'"<>])|\bpython[\d.]*(\.exe)?\s+(-\S+\s+)*-m\s*(build|pip)\b|\bsetup\.py\b|(^|\s)(\.{1,2}\/|bash\s|sh\s|source\s)|\.(sh|bash)\b/;
+
+/** JVM build tools and wrappers, task runners and shell scripts; matched like MAY_INSTALL_PYTHON. */
+const MAY_INSTALL_JAVA =
+  /(^|[\s;&|(`'"/\\])(mvn|mvnw|gradle|gradlew|sbt|make|just|task)(\.cmd|\.bat|\.exe)?($|[\s;&|)`'"<>])|(^|\s)(\.{1,2}\/|bash\s|sh\s|source\s)|\.(sh|bash)\b/;
+
+/** Like mayInstallNodePackages, for the given ecosystem's installer pattern. */
+function mayRunInstaller(after: StepModel[], installer: RegExp): boolean {
+  const commands = after.flatMap((step) => commandsOf(step).map((entry) => entry.command));
+  return commands.length === 0 || commands.some((command) => installer.test(command));
+}
+
 function earlierCommands(before: StepModel[]): string[] {
   return before.flatMap((step) => commandsOf(step).map((entry) => entry.command));
 }
@@ -160,6 +174,7 @@ function checkPython(project: ProjectModel, step: StepModel, before: StepModel[]
   if (paths.some((path) => /^requirements.*\.txt$/i.test(basename(path)) || /(^|\/)requirements\/[^/]+\.txt$/i.test(path))) managers.add("pip");
   const list = [...managers];
   if (list.length === 0 || list.some((manager) => covered(all, manager))) return undefined;
+  if (!mayRunInstaller(all.slice(all.indexOf(step) + 1), MAY_INSTALL_PYTHON)) return undefined;
   if (list.length > 1) {
     return {
       managers: list,
@@ -200,6 +215,7 @@ function checkJava(project: ProjectModel, step: StepModel, all: StepModel[]): Fi
   if (["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"].some((name) => names.has(name))) managers.push("gradle");
   if (names.has("build.sbt")) managers.push("sbt");
   if (managers.length === 0 || managers.some((manager) => covered(all, manager))) return undefined;
+  if (!mayRunInstaller(all.slice(all.indexOf(step) + 1), MAY_INSTALL_JAVA)) return undefined;
   const manager = managers.length === 1 ? managers[0] : undefined;
   return {
     managers,
